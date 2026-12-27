@@ -23,23 +23,29 @@ startup
                 AppDomain.CurrentDomain.SetData(key,null);
     });
     vars.pause = false;
+
     settings.Add("splits", true, "Enable splits");
     settings.SetToolTip("splits", "Enable automatic splits during the run. Load removal works independently.");
+    //Mission Only
+    settings.Add("missionsOnly", false, "Split on missions only", "splits");
+    settings.SetToolTip("missionsOnly", "Split once per mission or named section. Ignore hub travel, warps and replays. Collectibles only takes priority.");
+    settings.Add("sideMissions", false, "Include side missions", "missionsOnly");
+    settings.SetToolTip("sideMissions", "Include Warehouse, SS Headquarters, Officer's House, SS Paranormal Base and Radio Tower.");
+    //Every Map Split
+    settings.Add("mapSplit", true, "Split on every map change", "splits");
+    settings.SetToolTip("mapSplit", "Splits whenever a new map loads.");
+    
+    settings.Add("splitHubs", true, "Split when leaving a hub", "mapSplit");
+    settings.SetToolTip("splitHubs", "Splits when you travel from a hub to a mission. Disable if you only split when a level is completed.");
 
-    // Keep these setting IDs stable. LiveSplit saves them in layouts and splits.
+    settings.Add("midMapSplit", true, "Split between level sections", "mapSplit");
+    settings.SetToolTip("midMapSplit", "Splits when moving between sections of one level, such as Castle to Castle Top.");
+
     settings.Add("collectibles", false, "Split on collectibles only", "splits");
     settings.SetToolTip("collectibles", "Split once per new Gold, Intel or Tome pickup. Ignore mission, hub and map splits.");
 
-    settings.Add("missionsOnly", false, "Split on missions only", "splits");
-    settings.SetToolTip("missionsOnly", "Split once per mission or named section. Ignore hub travel, warps and replays. Collectibles only takes priority.");
-    settings.Add("sideMissions", true, "Include side missions", "missionsOnly");
-    settings.SetToolTip("sideMissions", "Include Warehouse, SS Headquarters, Officer's House, SS Paranormal Base and Radio Tower.");
-
-    settings.Add("splitHubs", true, "Split on hub travel", "splits");
-    settings.SetToolTip("splitHubs", "Disable if you only use splits when completing a level");
-
-    settings.Add("midMapSplit", true, "Split on mid-level transitions", "splits");
-    settings.SetToolTip("midMapSplit", "Split when moving between sections of a level, such as Castle to Castle Top.");
+    settings.Add("counter", false, "Counters");
+    settings.SetToolTip("counter", "Show different informations");
 
     // Remember completed sections until reset, including across process reconnects.
     vars.finished = new System.Collections.Generic.HashSet<string>();
@@ -59,10 +65,10 @@ startup
     vars.queued = 0;
     vars.valid = false;
     // This top-level option also works when automatic splits are disabled.
-    settings.Add("showCollectibles", false, "Show collectible counters");
+    settings.Add("showCollectibles", false, "Show collectible counters", "counter");
     settings.SetToolTip("showCollectibles", "Show Gold, Intel and Tomes below the timer. Works with either split mode.");
 
-    settings.Add("cords", false, "Show X, Y and Z coordinates");
+    settings.Add("cords", false, "Show X, Y and Z coordinates", "counter");
     settings.SetToolTip("cords", "Show live player coordinates independently of collectible counters and automatic splits.");
 
     // Both panels use the same row ownership rules. Only touch rows bearing the
