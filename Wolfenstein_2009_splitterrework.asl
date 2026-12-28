@@ -24,6 +24,10 @@ startup
     });
     vars.pause = false;
     vars.campaignSeen = false;
+    vars.recoveryRun = null;
+    vars.recoverySample = false;
+    settings.Add("crashProtection", true, "Crash protection");
+    settings.SetToolTip("crashProtection", "After Wolf2 exits during a run, keep Game Time paused through the menu and loading until gameplay resumes.");
     settings.Add("splits", true, "Enable splits");
     settings.SetToolTip("splits", "Enable automatic splits during the run. Load removal works independently.");
     settings.Add("missionsOnly", false, "Split on missions only", "splits");
@@ -169,6 +173,7 @@ update
     if (!Object.ReferenceEquals(vars.activeRun, timer.Run))
     {
         vars.activeRun = timer.Run;
+        vars.recoveryRun = null;
         vars.clockValid = false;
         vars.lastSample = null;
         vars.finished.Clear();
@@ -262,6 +267,23 @@ update
         pending.Reset(); // cancelled transition or missed load; never freeze indefinitely
 
     bool pause = current.loading || current.playingMovie || current.missionComplete || pending.IsRunning;
+    // A reattached process can spend a long time in menus. Keep the saved
+    // attempt frozen until we see a playable map, a player and no load or movie.
+    bool recovering = vars.recoveryRun != null && Object.ReferenceEquals(vars.recoveryRun, timer.Run)
+        && settings["crashProtection"] && (timer.CurrentPhase == TimerPhase.Running || timer.CurrentPhase == TimerPhase.Paused);
+    vars.recoverySample = recovering;
+    if (recovering)
+    {
+        bool ready = !pause && !String.IsNullOrEmpty(map) && map != vars.menuName
+            && map != "/game/empty/empty.mpk" && map.StartsWith("/game/", StringComparison.OrdinalIgnoreCase)
+            && map.EndsWith(".mpk", StringComparison.OrdinalIgnoreCase);
+        int player;
+        if (ready && game != null && (IntPtr)vars.playerSlot != IntPtr.Zero)
+            ready = game.ReadValue<int>((IntPtr)vars.playerSlot, out player) && player != 0;
+        if (ready) vars.recoveryRun = null;
+        else pause = true;
+    }
+    else vars.recoveryRun = null;
     bool edge = pause != vars.pause || map != previous || current.loading != old.loading
         || current.playingMovie != old.playingMovie || current.missionComplete != old.missionComplete;
     if (game != null)
@@ -402,7 +424,7 @@ update
     {
         // Rebase saves and transitions silently. Keep the high-water mark on
         // rollback, so recovering lost progress cannot advance the run twice.
-        if (items && playing && vars.valid && settings.SplitEnabled)
+        if (items && playing && !vars.recoverySample && vars.valid && settings.SplitEnabled)
             vars.queued += Math.Max(0,g-high[0]) + Math.Max(0,i-high[1]) + Math.Max(0,t-high[2]);
         high[0] = Math.Max(g, high[0]);
         high[1] = Math.Max(i, high[1]);
@@ -431,11 +453,15 @@ update
 init
 {
     vars.release();
+    // Preserve the per-attempt state on a game restart, but not a run change.
+    bool sameAttempt = Object.ReferenceEquals(vars.recoveryRun, timer.Run) && timer.Run != null;
+    if (!sameAttempt) vars.recoveryRun = null;
+    vars.playerSlot = IntPtr.Zero;
     vars.activeRun = timer.Run;
     vars.valid = false;
     vars.queued = 0;
     vars.display = -1;
-    vars.itemMode = false;
+    if (!sameAttempt) vars.itemMode = false;
     vars.itemPanel = null;
     vars.xyzState = -1;
     vars.xyzRows = null;
@@ -453,7 +479,7 @@ init
         });
     });
     if (game != null) vars.trace("init " + System.Diagnostics.Process.GetCurrentProcess().ProcessName + " game=" + game.Id);
-    vars.pause = false;
+    vars.pause = sameAttempt;
     vars.tick = System.Diagnostics.Stopwatch.StartNew();
     vars.phase = timer.CurrentPhase;
     vars.log = game != null && System.IO.File.Exists(@"D:\Wolf2009AutoSplitter\live.log");
@@ -515,6 +541,14 @@ init
         IntPtr results = resolve(dll,4,"83 EC 30 A1 ?? ?? ?? ?? 53 56 33 DB 3B C3 8B F1 89 74 24 0C 74 0C",0);
         IntPtr items = resolve(dll,2,"80 3D ?? ?? ?? ?? 00 75 16 83 3D ?? ?? ?? ?? 00 75 0D A1 ?? ?? ?? ?? 83 C0 01 A3 ?? ?? ?? ?? C2 04 00",63);
         IntPtr movie = resolve(bik,6,"8D 34 C0 8D 34 B5 ?? ?? ?? ?? 85 F6 C7 04 85",32);
+        // Check for a spawned player after reconnecting. A missing optional signature
+        // must never disable the load remover or the regular splits.
+        vars.playerSlot = IntPtr.Zero;
+        try
+        {
+            vars.playerSlot = resolve(dll,6,"8B 57 08 83 3C 95 ?? ?? ?? ?? 00 74 27 8B 4C 24 10 83 C1 01 3B 4C 24 14",0);
+        }
+        catch (Exception ex) { print("Optional player lookup: " + ex.Message); }
         vars.pos = pos;
         vars.itemsBase = items;
         var loading = new MemoryWatcher<byte>(load);
@@ -617,7 +651,7 @@ init
         thread.Name = "Wolf2009 timing";
         thread.Start();
         vars.worker = thread;
-        vars.trace("Watcher attached: seven signatures, pid=" + game.Id + " notify=" + (pulse!=null));
+        vars.trace("Watcher attached: seven timing signatures, pid=" + game.Id + " notify=" + (pulse!=null));
     });
     vars.menuName = "/game/menu/menu.mpk";
     vars.tavernName = "/game/tavern/tavern.mpk";
@@ -633,6 +667,8 @@ start
 
 split
 {
+    // Restoring a saved game is not a map split or a collectible pickup.
+    if (vars.recoverySample) return false;
     // LiveSplit accepts one split per poll. Drain a multi-pickup burst over
     // successive polls and never fall through to the mission rules in this mode.
     if (settings["collectibles"])
@@ -711,6 +747,8 @@ split
 onStart
 {
     if (vars.blocked) return;
+    vars.recoveryRun = null;
+    vars.recoverySample = false;
     if (vars.worker != null)
     {
         vars.anchorTicks = ((System.Diagnostics.Stopwatch)vars.clock).Elapsed.Ticks;
@@ -730,6 +768,8 @@ onStart
 
 onReset
 {
+    vars.recoveryRun = null;
+    vars.recoverySample = false;
     vars.clockValid = false;
     vars.correct = null;
     vars.finished.Clear();
@@ -765,8 +805,15 @@ exit
     vars.release();
     if (vars.blocked) return;
     // Do not pause a replacement run if the game exits between updates.
-    if (timer.Run != null && Object.ReferenceEquals(vars.activeRun, timer.Run))
+    if (timer.Run != null && Object.ReferenceEquals(vars.activeRun, timer.Run)
+        && (timer.CurrentPhase == TimerPhase.Running || timer.CurrentPhase == TimerPhase.Paused))
+    {
+        // Only a process exit arms recovery. Opening the menu normally does not.
+        vars.recoveryRun = timer.Run;
+        vars.clockValid = false;
+        vars.correct = null;
         timer.IsGameTimePaused = true;
+    }
 }
 
 reset
