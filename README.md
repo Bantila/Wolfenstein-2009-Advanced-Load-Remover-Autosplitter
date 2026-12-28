@@ -14,6 +14,14 @@ A [LiveSplit](https://livesplit.org/) script for the Windows single-player campa
 
 Use one instance of the splitter. If you already activated it through **Edit Splits**, configure it there or deactivate it before adding the layout component.
 
+## Auto Reset
+
+The **Reset** checkbox next to **Start** and **Split** is enabled by default. It resets a running or paused attempt once when the new campaign intro starts playing (`wolf_campaign_start_vo_<language>.bik`). The language and installation folder can vary.
+
+Returning to the main menu, losing the game process or loading a save keeps your attempt intact. If LiveSplit reconnects while the intro is already playing, it ignores that playback. With **Start** enabled, the next attempt starts on the separate Train Station intro.
+
+Uncheck **Reset** to reset manually. Load removal and automatic splits still work.
+
 ## Mission splits
 
 Turn on **Enable splits → Split on missions only**. Leave **Split on collectibles only** off.
@@ -72,5 +80,5 @@ Under **Counters**, enable **Show collectible counters**, **Show X, Y and Z coor
 | The wrong segment is highlighted | Match the rows in **Edit Splits** to the enabled mission ends. Check for a second splitter in **Edit Layout** or **Edit Splits**. |
 | A mission does not split | Check **Split**, **Enable splits**, the mission checkbox and its parent. Turn off collectible-only mode. Replaying a completed section will not split again. |
 | The timer did not start after loading a save | Auto Start uses the Train Station intro. Start manually for mid-run testing. |
-| Starting over does not reset LiveSplit | Use your LiveSplit reset hotkey. Reset clears completed sections and collectible progress for the next attempt. |
+| New Game does not reset the timer | Check **Reset** and make sure the campaign intro plays. If you skip the video entirely, use your LiveSplit reset hotkey. |
 

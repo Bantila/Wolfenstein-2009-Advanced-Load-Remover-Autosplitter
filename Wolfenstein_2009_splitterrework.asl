@@ -23,7 +23,7 @@ startup
                 AppDomain.CurrentDomain.SetData(key,null);
     });
     vars.pause = false;
-
+    vars.campaignSeen = false;
     settings.Add("splits", true, "Enable splits");
     settings.SetToolTip("splits", "Enable automatic splits during the run. Load removal works independently.");
     settings.Add("missionsOnly", false, "Split on missions only", "splits");
@@ -220,7 +220,7 @@ update
             if (queue.Count > 0)
             {
                 sample = queue.Dequeue();
-                if (timer.CurrentPhase != TimerPhase.Running || prior==null)
+                if (prior==null || (timer.CurrentPhase != TimerPhase.Running && timer.CurrentPhase != TimerPhase.Paused))
                     while(queue.Count>0) sample = queue.Dequeue();
                 stamp = sample.Item1;
                 changed = true;
@@ -228,7 +228,7 @@ update
             }
         }
         if (sample==null) return false;
-        if (prior==null) prior=sample;
+        if (prior==null) { prior=sample; vars.campaignSeen=sample.Item4 && timer.CurrentPhase!=TimerPhase.NotRunning; }
         vars.lastSample=sample;
         old.map=prior.Item2; old.loading=prior.Item3; old.playingMovie=prior.Item4; old.missionComplete=prior.Item5;
         current.map=sample.Item2; current.loading=sample.Item3; current.playingMovie=sample.Item4;
@@ -299,11 +299,11 @@ update
             + " phase=" + timer.CurrentPhase + " pausedBefore=" + timer.IsGameTimePaused
             + " GT=" + timer.CurrentTime.GameTime + " RT=" + timer.CurrentTime.RealTime);
     }
-
+    bool campaign = current.playingMovie && System.Text.RegularExpressions.Regex.IsMatch(video,
+        @"(?i)(?:^|[\\/])wolf_campaign_start_vo_[a-z0-9]+(?:[_-][a-z0-9]+)*\.bik\z");
+    vars.resetCampaign = campaign && !vars.campaignSeen;
+    vars.campaignSeen = current.playingMovie && (campaign || vars.campaignSeen);
     bool items = settings["collectibles"];
-    vars.intro = map == "/game/trainyard/trainyard.mpk" && current.playingMovie && (!items || !travelMovie);
-    // A mode switch starts from the current counts. Discard any queued
-    // pickups so they cannot spill into the next mode.
     if (items != vars.itemMode)
     {
         vars.valid = false;
@@ -311,7 +311,7 @@ update
         vars.high = new int[3];
         vars.itemMode = items;
     }
-
+    vars.intro = !vars.campaignSeen && map == "/game/trainyard/trainyard.mpk" && current.playingMovie && (!items || !travelMovie);
     // Bind once per layout or toggle. Moving the player only changes text,
     // so no layout scan or component creation is needed on normal frames.
     bool show = settings["showCollectibles"];
@@ -767,4 +767,11 @@ exit
     // Do not pause a replacement run if the game exits between updates.
     if (timer.Run != null && Object.ReferenceEquals(vars.activeRun, timer.Run))
         timer.IsGameTimePaused = true;
+}
+
+reset
+{
+    // LiveSplit exposes this action as the independent Reset checkbox.
+    // Only the first matching sample of a playing campaign intro can reset.
+    return settings.ResetEnabled && vars.resetCampaign;
 }
