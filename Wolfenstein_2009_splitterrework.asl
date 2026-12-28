@@ -26,27 +26,27 @@ startup
 
     settings.Add("splits", true, "Enable splits");
     settings.SetToolTip("splits", "Enable automatic splits during the run. Load removal works independently.");
-    //Mission Only
     settings.Add("missionsOnly", false, "Split on missions only", "splits");
-    settings.SetToolTip("missionsOnly", "Split once per mission or named section. Ignore hub travel, warps and replays. Collectibles only takes priority.");
+    settings.SetToolTip("missionsOnly", "Check the ends to split at. Uncheck Farm, Castle and Airfield West to combine all three pairs. Keep Hans for the finish.");
+    // Match labels to the map arrays below. Each switch belongs to the outgoing map.
+    string[] mainNames = { "Train Station", "Dig Site", "Church", "Farm", "Caverns", "Hospital", "Cannery",
+        "Castle", "Castle Top", "Airfield West", "Airfield East", "Zeppelin", "Hans" };
+    string[] sideNames = { "Warehouse", "SS Headquarters", "Officer's House", "SS Paranormal Base", "Radio Tower" };
+    Func<string,string> endKey = name => "end" + name.Replace(" ", "").Replace("'", "");
+    foreach (string name in mainNames) settings.Add(endKey(name), true, name, "missionsOnly");
     settings.Add("sideMissions", false, "Include side missions", "missionsOnly");
-    settings.SetToolTip("sideMissions", "Include Warehouse, SS Headquarters, Officer's House, SS Paranormal Base and Radio Tower.");
-    //Every Map Split
-    settings.Add("mapSplit", true, "Split on every map change", "splits");
-    settings.SetToolTip("mapSplit", "Splits whenever a new map loads.");
-    
-    settings.Add("splitHubs", true, "Split when leaving a hub", "mapSplit");
-    settings.SetToolTip("splitHubs", "Splits when you travel from a hub to a mission. Disable if you only split when a level is completed.");
+    foreach (string name in sideNames)
+        settings.Add(endKey(name), true, name, "sideMissions");
 
+    settings.Add("mapSplit", true, "Split on every map change", "splits");
+    settings.SetToolTip("mapSplit", "Map splits apply outside missions-only and collectibles-only modes.");
+    settings.Add("splitHubs", true, "Split when leaving a hub", "mapSplit");
+    settings.SetToolTip("splitHubs", "Splits when you travel from a hub to a mission.");
     settings.Add("midMapSplit", true, "Split between level sections", "mapSplit");
     settings.SetToolTip("midMapSplit", "Splits when moving between sections of one level, such as Castle to Castle Top.");
-
     settings.Add("collectibles", false, "Split on collectibles only", "splits");
     settings.SetToolTip("collectibles", "Split once per new Gold, Intel or Tome pickup. Ignore mission, hub and map splits.");
-
     settings.Add("counter", false, "Counters");
-    settings.SetToolTip("counter", "Show different informations");
-
     // Remember completed sections until reset, including across process reconnects.
     vars.finished = new System.Collections.Generic.HashSet<string>();
     vars.storyMaps = new [] {
@@ -60,11 +60,11 @@ startup
         "/game/mtw/mtw_ware.mpk", "/game/mte/mte_ss_hq.mpk", "/game/mtw/mtw_off.mpk",
         "/game/mte/mte_para_hq.mpk", "/game/downtown/downtown_radio.mpk"
     };
-
+    vars.endKeys = ((string[])vars.storyMaps).Concat((string[])vars.sideMaps)
+        .Zip(mainNames.Concat(sideNames), (map, name) => new { map, name }).ToDictionary(x => x.map, x => endKey(x.name));
     vars.high = new int[3];
     vars.queued = 0;
     vars.valid = false;
-    // This top-level option also works when automatic splits are disabled.
     settings.Add("showCollectibles", false, "Show collectible counters", "counter");
     settings.SetToolTip("showCollectibles", "Show Gold, Intel and Tomes below the timer. Works with either split mode.");
 
@@ -657,11 +657,11 @@ split
             || (from == story[11] && to == story[12]);          // Zeppelin -> Black Sun
         bool result = from == to && current.missionComplete && !old.missionComplete;
         if (!forward && !result) return false;
-        if (!forward && Array.IndexOf(story, from) < 0
-            && !(settings["sideMissions"] && Array.IndexOf((string[])vars.sideMaps, from) >= 0))
-            return false;
-        // A result followed by its transition, or a replay after a warp,
-        // must not advance the next segment.
+        // Check the same endpoint for both results and forward transitions.
+        var keys = (System.Collections.Generic.Dictionary<string,string>)vars.endKeys;
+        string key;
+        if (from == null || !keys.TryGetValue(from, out key) || !settings[key]) return false;
+        // A result and the subsequent transition count only once.
         return vars.finished.Add(from);
     }
 
